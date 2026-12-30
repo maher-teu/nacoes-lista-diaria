@@ -659,7 +659,6 @@
     const b = S.board || {};
     const pct = d.total ? Math.round((d.doneN / d.total) * 100) : 0;
     const roleTxt = b.role === 'dona' ? 'Dona' : 'Celular da loja';
-    const camp = b.settings && b.settings.campaign_line;
     return `<header class="top">
       ${DEMO ? '<div class="banner demo"><span><b>Modo demonstração.</b> Clientes e números são de exemplo.</span></div>' : ''}
       <div class="top-row">
@@ -670,8 +669,6 @@
         <div class="progress-row"><span class="strong">Feitos hoje</span><span class="small muted">${d.doneN} de ${d.total}</span></div>
         <div class="bar"><span style="width:${pct}%"></span></div>
       </div>
-      ${camp ? `<div class="banner"><span>${I.gift}</span><span><b>Campanha:</b> ${esc(camp)}</span></div>` : ''}
-      ${S.catalog.length ? `<button class="btn" data-act="catalog">📸 Catálogo da semana (${S.catalog.length})</button>` : ''}
       <div class="tabs" role="tablist">
         ${tabBtn('novos', 'Novos', d.pend.length)}
         ${tabBtn('lembretes', 'Lembretes', d.lembDue.length)}
@@ -1186,7 +1183,9 @@
     if (S.view === 'hoje') {
       const d = derive();
       const body = S.tab === 'novos' ? renderNovos(d) : S.tab === 'lembretes' ? renderLembretes(d) : renderFollow(d);
-      html = renderHeader() + `<main>${body}</main>`;
+      // O catálogo fica fora do topo fixo, para a mensagem ter mais espaço na tela.
+      const cat = S.catalog.length ? `<button class="btn" data-act="catalog">📸 Catálogo da semana (${S.catalog.length})</button>` : '';
+      html = renderHeader() + `<main>${body}${cat}</main>`;
     } else if (S.view === 'clientes') {
       html = renderClientes();
     } else {
