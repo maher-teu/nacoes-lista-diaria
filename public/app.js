@@ -485,7 +485,8 @@
     return String(st.cashback_text || '')
       .replaceAll('{natal}', natal).replaceAll('{nome}', fname(q))
       .replaceAll('{valor}', money(q.amount)).replaceAll('{minimo}', money(q.min_purchase))
-      .replaceAll('{validade}', cbDate(q.expires_on)).replace(/\u00a0/g, ' ');
+      .replaceAll('{validade}', cbDate(q.expires_on))
+      .replaceAll('{mes}', ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][Number(String(q.sale_date).slice(5, 7)) - 1]).replace(/\u00a0/g, ' ');
   }
   const cbKey = (q) => `cb${q.customer_code}:cash`;
   const cbMsg = (q) => S.edits[cbKey(q)] ?? cbDefault(q);
@@ -1168,7 +1169,7 @@
         <label class="field">Mensagem de cashback
           <textarea class="input" name="cashback_text" rows="12">${esc(s.cashback_text || '')}</textarea>
         </label>
-        <p class="small muted">O app troca {valor}, {minimo} e {validade} pelos números de cada cliente. {natal} vira “neste Natal!” para quem comprou em dezembro. Também dá para usar {nome}.</p>
+        <p class="small muted">O app troca {valor}, {minimo}, {validade} e {mes} (mês da compra) pelos dados de cada cliente. {natal} vira “neste Natal!” para quem comprou em dezembro. Também dá para usar {nome}.</p>
         <div class="grid2">
           ${num('cashback_pct', 'Cashback (% da última compra)', 1, 50, 0.5)}
           ${num('cashback_mult', 'Compra mínima (vezes o cashback)', 1, 20, 0.5)}
@@ -1537,7 +1538,7 @@
     let seq = 1;
     const settings = { id: 1, daily_new: 50, bump_hours: 4, followup_every_days: 2, followup_max: 12, rest_days: 60, store_name: 'Baummer Nações', campaign_line: null, birthday_line: 'De presente de aniversário, você ganha 15% de desconto em compras acima de R$ 89,90 🎁',
       cashback_on: true, cashback_pct: 10, cashback_mult: 3, cashback_days: 30, cashback_months: 3, cashback_daily: 50,
-      cashback_text: '✨ *Você tem cashback!* ✨\n\nObrigada por comprar com a gente{natal}\n\nVocê ganhou *{valor} de cashback* sobre a sua última compra para usar como desconto na próxima visita.\n\n⏳ Válido por *1 mês* (até {validade}), em compras a partir de *{minimo}*.\n\nVenha se presentear, vamos adorar te ver de novo! 💛' };
+      cashback_text: '✨ *Você tem cashback!* ✨\n\nObrigada por comprar com a gente{natal}\n\nVocê ganhou *{valor} de cashback* sobre a sua compra de {mes} para usar como desconto na próxima visita.\n\n⏳ Válido por *1 mês* (até {validade}), em compras a partir de *{minimo}*.\n\nVenha se presentear, vamos adorar te ver de novo! 💛' };
     const cbIso = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
     const cbQ = [['Bruna Teixeira', 150, '2026-12-22'], ['Simone Prado', 239.8, '2026-12-18'], ['Paula Rocha', 89.9, '2026-11-14']]
       .map(([name, base, d], i) => ({ customer_code: `CB${i}`, name, phone: `554899990000${i}`, base, sale_date: d, amount: Math.round(base * 10) / 100, min_purchase: Math.round(base * 30) / 100, expires_on: cbIso(30) }));

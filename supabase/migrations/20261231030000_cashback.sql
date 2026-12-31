@@ -40,7 +40,7 @@ update public.settings set cashback_text =
 
 Obrigada por comprar com a gente{natal}
 
-Você ganhou *{valor} de cashback* sobre a sua última compra para usar como desconto na próxima visita.
+Você ganhou *{valor} de cashback* sobre a sua compra de {mes} para usar como desconto na próxima visita.
 
 ⏳ Válido por *1 mês* (até {validade}), em compras a partir de *{minimo}*.
 
