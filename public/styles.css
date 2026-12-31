@@ -235,3 +235,15 @@ html.kdragging .kbody { scroll-behavior: auto; }
 @media (hover: hover) { .kcard { cursor: grab; } }
 @media (prefers-reduced-motion: reduce) { .kghost { transition: none !important; } .kdropped { animation: none; } }
 html.kdragging .kboard { scroll-snap-type: none; }
+
+/* Cashback */
+.tabs.four { grid-template-columns: repeat(4, 1fr); }
+.tabs.four .tab { padding: 4px 2px; font-size: 13px; }
+.cb-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cb-sum > span { display: flex; flex-direction: column; padding: 10px 14px; border-radius: 12px; background: var(--sunk); }
+.cb-sum b { font-size: 20px; line-height: 28px; font-variant-numeric: tabular-nums; }
+.cb-sum > span:first-child b { color: var(--brand); }
+.cb-row { cursor: default; }
+.cb-use { min-height: 44px; width: auto; padding: 0 16px; flex: none; }
+.cb-check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 700; }
+.cb-check input { width: 22px; height: 22px; accent-color: var(--brand); }

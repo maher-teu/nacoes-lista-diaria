@@ -14,6 +14,7 @@ const TABLES: Record<string, { onConflict?: string }> = {
   cycles: { onConflict: "customer_code,list_date" },
   import_gender: { onConflict: "code" },
   import_recent: { onConflict: "name_norm" },
+  recent_sales: { onConflict: "customer_code,sale_date" },
 };
 
 function json(body: unknown, status = 200) {

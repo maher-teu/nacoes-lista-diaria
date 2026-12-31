@@ -23,6 +23,7 @@
     nextShown: 5,
     search: { q: '', results: null, loading: false },
     funil: { counts: null, values: {}, items: {}, loading: false },
+    cb: null,                // cashback: { on, queue, sent, waiting, done_today, daily }
     sheet: null,
     results: null,
     busy: false,
@@ -457,6 +458,7 @@
       S.board = await rpc('today_board');
       S.phase = 'app';
       loadCatalog();
+      await loadCashback();
     } catch (e) {
       console.error(e);
       if (String(e.message || '').includes('sem_permissao') && !DEMO) {
@@ -468,6 +470,97 @@
       }
     }
     if (!silent) render();
+  }
+
+  // ------------------------------------------------------------------ cashback
+  async function loadCashback() {
+    try { S.cb = await rpc('cashback_board'); } catch (e) { console.error(e); S.cb = S.cb || null; }
+    if (!(S.cb && S.cb.on) && S.tab === 'cashback') S.tab = 'novos';
+  }
+  const cbDate = (iso) => { const [, m, d] = String(iso).slice(0, 10).split('-'); return `${d}/${m}`; };
+  function cbDefault(q) {
+    const st = (S.board && S.board.settings) || {};
+    // "neste Natal" só para quem comprou em dezembro
+    const natal = String(q.sale_date).slice(5, 7) === '12' ? ' neste Natal! 🎄' : '! 💛';
+    return String(st.cashback_text || '')
+      .replaceAll('{natal}', natal).replaceAll('{nome}', fname(q))
+      .replaceAll('{valor}', money(q.amount)).replaceAll('{minimo}', money(q.min_purchase))
+      .replaceAll('{validade}', cbDate(q.expires_on)).replace(/\u00a0/g, ' ');
+  }
+  const cbKey = (q) => `cb${q.customer_code}:cash`;
+  const cbMsg = (q) => S.edits[cbKey(q)] ?? cbDefault(q);
+  const cbFind = (code) => ((S.cb && S.cb.queue) || []).find((q) => q.customer_code === code);
+  function cbCard(q) {
+    const u = S.ui[`cb${q.customer_code}`] || {};
+    const code = esc(q.customer_code);
+    const steps = u.step === 'confirm'
+      ? `<p class="ask">Você enviou para ${esc(fname(q))}?</p><div class="btns">
+          <button class="btn primary" data-act="cb-sent" data-code="${code}">${I.check} Sim, enviei</button>
+          <button class="btn" data-act="cb-wa" data-code="${code}">Abrir o WhatsApp de novo</button></div>`
+      : `<div class="btns"><button class="btn primary" data-act="cb-wa" data-code="${code}">${I.wa} Abrir no WhatsApp</button>
+          <button class="btn" data-act="cb-copy" data-code="${code}">${I.copy} Copiar mensagem</button></div>`;
+    return `<article class="card">
+      <div><div class="name">${esc(q.name)}</div><div class="small muted">${esc(phoneFmt(q.phone))}</div></div>
+      <div class="cb-sum"><span><b>${esc(money(q.amount))}</b><span class="small muted">de cashback</span></span>
+        <span><b>${esc(money(q.base))}</b><span class="small muted">compra de ${esc(cbDate(q.sale_date))}</span></span></div>
+      <div class="msg-box"><span class="msg-label">Mensagem pronta (pode mudar)</span>
+        <textarea class="msg" data-edit="${esc(cbKey(q))}" rows="${msgRows(cbMsg(q))}" aria-label="Mensagem de cashback">${esc(cbMsg(q))}</textarea></div>
+      ${steps}
+      <button class="link-btn" data-act="cb-skip" data-code="${code}" style="align-self:flex-start">Pular esta</button>
+    </article>`;
+  }
+  function cbSentRow(k) {
+    const used = k.status === 'usada';
+    return `<div class="row cb-row"><span class="grow"><span class="row-name">${esc(k.name)}</span>
+      <span class="small muted">${esc(money(k.amount))} · compra mínima ${esc(money(k.min_purchase))} · até ${esc(cbDate(k.expires_on))}</span></span>
+      ${used ? `<span class="status ok">Usado</span><button class="link-btn" data-act="cb-used" data-id="${k.id}" data-v="0">Desfazer</button>`
+        : `<button class="btn cb-use" data-act="cb-used" data-id="${k.id}" data-v="1">Usou</button>`}</div>`;
+  }
+  function renderCashback() {
+    const c = S.cb || {};
+    const q = c.queue || [];
+    const cur = (S.picked.cashback && cbFind(S.picked.cashback)) || q[0];
+    let html = '';
+    if (cur) {
+      const rest = q.filter((x) => x !== cur);
+      html += `<section class="section"><h2 class="section-title">Agora</h2>${cbCard(cur)}</section>`;
+      if (rest.length) html += `<section class="section"><h2 class="section-title">A seguir <span class="small muted">${rest.length} hoje</span></h2>
+        <div class="list">${rest.slice(0, S.nextShown).map((x) => `<button class="row" data-act="cb-pick" data-code="${esc(x.customer_code)}"><span class="grow"><span class="row-name">${esc(x.name)}</span><span class="small muted">compra de ${esc(cbDate(x.sale_date))}</span></span><span class="status ok">${esc(money(x.amount))}</span></button>`).join('')}</div>
+        ${rest.length > S.nextShown ? `<button class="btn" data-act="more">Mostrar mais ${Math.min(10, rest.length - S.nextShown)}</button>` : ''}</section>`;
+      if (c.waiting > q.length) html += `<p class="small muted">Mais ${c.waiting - q.length} clientes entram nos próximos dias, até ${c.daily} por dia.</p>`;
+    } else {
+      html += `<div class="card empty"><div class="big">Cashback de hoje: tudo feito</div><div>${c.waiting ? `Amanhã aparecem mais. Faltam ${c.waiting} clientes.` : 'Ninguém na fila agora.'}</div></div>`;
+    }
+    const sent = c.sent || [];
+    if (sent.length) html += `<section class="section"><h2 class="section-title">Cashbacks válidos <span class="small muted">${sent.length}</span></h2>
+      <p class="small muted">Quando a cliente usar na loja, toque em “Usou”.</p>
+      <label class="search">${I.search}<input id="cb-search" type="search" placeholder="Achar pelo nome ou telefone" autocomplete="off" aria-label="Achar cashback"></label>
+      <div class="list" id="cb-sent">${sent.slice(0, 30).map(cbSentRow).join('')}</div></section>`;
+    return html;
+  }
+  function cbFilter(v) {
+    const el = document.getElementById('cb-sent');
+    if (!el) return;
+    const n = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const dig = v.replace(/\D/g, '');
+    const hit = ((S.cb && S.cb.sent) || []).filter((k) => !v.trim() || n(k.name).includes(n(v.trim())) || (dig.length > 3 && String(k.phone).includes(dig)));
+    el.innerHTML = hit.slice(0, 30).map(cbSentRow).join('') || '<p class="small muted">Nenhum cashback válido com esse nome.</p>';
+  }
+  function cbToast(text, id) {
+    const root = document.getElementById('toast-root');
+    if (!root) return;
+    root.innerHTML = `<div class="toast" role="status"><span>${esc(text)}</span><button data-act="cb-undo" data-id="${id}">Desfazer</button></div>`;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { root.innerHTML = ''; }, 7000);
+  }
+  async function cbMark(code, status) {
+    const q = cbFind(code);
+    if (!q || S.busy) return;
+    let r = null;
+    await act(async () => { r = await rpc('cashback_mark', { p_code: code, p_status: status, p_message: cbMsg(q) }); });
+    if (!r) return;
+    delete S.ui[`cb${code}`]; delete S.edits[cbKey(q)]; S.picked.cashback = null;
+    render();
+    cbToast(status === 'enviada' ? `Cashback enviado para ${fname(q)}.` : `${fname(q)} foi pulada.`, r.id);
   }
 
   async function openCustomer(code, quiet) {
@@ -669,10 +762,11 @@
         <div class="progress-row"><span class="strong">Feitos hoje</span><span class="small muted">${d.doneN} de ${d.total}</span></div>
         <div class="bar"><span style="width:${pct}%"></span></div>
       </div>
-      <div class="tabs" role="tablist">
+      <div class="tabs${S.cb && S.cb.on ? ' four' : ''}" role="tablist">
         ${tabBtn('novos', 'Novos', d.pend.length)}
         ${tabBtn('lembretes', 'Lembretes', d.lembDue.length)}
         ${tabBtn('followups', 'Follow-ups', d.fol.length)}
+        ${S.cb && S.cb.on ? tabBtn('cashback', 'Cashback', (S.cb.queue || []).length) : ''}
       </div>
     </header>`;
   }
@@ -1070,6 +1164,18 @@
           ${num('followup_max', 'Máximo de follow-ups', 0, 50)}
         </div>
         ${num('rest_days', 'Dias até poder chamar a mesma cliente de novo', 7, 365)}
+        ${'cashback_on' in s ? `<label class="cb-check"><input type="checkbox" name="cashback_on" ${s.cashback_on ? 'checked' : ''}> Cashback ligado</label>
+        <label class="field">Mensagem de cashback
+          <textarea class="input" name="cashback_text" rows="12">${esc(s.cashback_text || '')}</textarea>
+        </label>
+        <p class="small muted">O app troca {valor}, {minimo} e {validade} pelos números de cada cliente. {natal} vira “neste Natal!” para quem comprou em dezembro. Também dá para usar {nome}.</p>
+        <div class="grid2">
+          ${num('cashback_pct', 'Cashback (% da última compra)', 1, 50, 0.5)}
+          ${num('cashback_mult', 'Compra mínima (vezes o cashback)', 1, 20, 0.5)}
+          ${num('cashback_days', 'Validade (dias)', 1, 365)}
+          ${num('cashback_months', 'Quem comprou nos últimos (meses)', 1, 12)}
+        </div>
+        ${num('cashback_daily', 'Cashbacks por dia', 0, 300)}` : ''}
         <button class="btn primary" type="submit">Salvar ajustes</button>
       </form></section>`;
   }
@@ -1182,7 +1288,7 @@
     let html = '';
     if (S.view === 'hoje') {
       const d = derive();
-      const body = S.tab === 'novos' ? renderNovos(d) : S.tab === 'lembretes' ? renderLembretes(d) : renderFollow(d);
+      const body = S.tab === 'novos' ? renderNovos(d) : S.tab === 'lembretes' ? renderLembretes(d) : S.tab === 'cashback' ? renderCashback() : renderFollow(d);
       // O catálogo fica fora do topo fixo, para a mensagem ter mais espaço na tela.
       const cat = S.catalog.length ? `<button class="btn" data-act="catalog">📸 Catálogo da semana (${S.catalog.length})</button>` : '';
       html = renderHeader() + `<main>${body}${cat}</main>`;
@@ -1224,6 +1330,13 @@
       render();
     },
     copy: (ds) => copyText(getMsg(ds.id, ds.kind)),
+    'cb-wa': (ds) => { const q = cbFind(ds.code); if (!q) return; openWa(q.phone, cbMsg(q)); S.ui[`cb${ds.code}`] = { step: 'confirm' }; render(); },
+    'cb-copy': (ds) => { const q = cbFind(ds.code); if (q) copyText(cbMsg(q)); },
+    'cb-sent': (ds) => cbMark(ds.code, 'enviada'),
+    'cb-skip': (ds) => cbMark(ds.code, 'pulada'),
+    'cb-pick': (ds) => { S.picked.cashback = ds.code; render(); window.scrollTo(0, 0); },
+    'cb-used': (ds) => act(() => rpc('cashback_used', { p_id: Number(ds.id), p_used: ds.v === '1' }), ds.v === '1' ? 'Marcado como usado.' : 'Desfeito.'),
+    'cb-undo': (ds) => { const r = document.getElementById('toast-root'); if (r) r.innerHTML = ''; return act(() => rpc('cashback_undo', { p_id: Number(ds.id) }), 'Desfeito.'); },
     'wa-free': (ds) => openWa(ds.phone, ds.text),
     sent: (ds) => {
       const c = cycleById(ds.id);
@@ -1337,6 +1450,7 @@
 
   document.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.id === 'cb-search') cbFilter(t.value);
     if (t.matches('textarea[data-edit]')) S.edits[t.dataset.edit] = t.value;
     if (t.id === 'search-input') onSearch(t.value);
   });
@@ -1377,6 +1491,14 @@
       });
       p.campaign_line = String(f.get('campaign_line') || '');
       p.birthday_line = String(f.get('birthday_line') || '');
+      if (f.has('cashback_text')) {
+        p.cashback_on = f.has('cashback_on');
+        p.cashback_text = String(f.get('cashback_text') || '').replace(/\r/g, '');
+        ['cashback_pct', 'cashback_mult', 'cashback_days', 'cashback_months', 'cashback_daily'].forEach((k) => {
+          const v = String(f.get(k) || '').replace(',', '.');
+          if (v !== '') p[k] = Number(v);
+        });
+      }
       act(() => rpc('update_settings', { p }), 'Ajustes salvos.');
     }
   });
@@ -1413,7 +1535,13 @@
       ['Juliana Pereira', 'Juliana', ['sumida'], 'Oi Juliana, tudo bem? Aqui é da Baummer Nações. Faz um tempinho que você não passa aqui, e chegaram anéis novos folheados a ouro que são a sua cara. Quer ver algumas fotos?'],
     ];
     let seq = 1;
-    const settings = { id: 1, daily_new: 50, bump_hours: 4, followup_every_days: 2, followup_max: 12, rest_days: 60, store_name: 'Baummer Nações', campaign_line: null, birthday_line: 'De presente de aniversário, você ganha 15% de desconto em compras acima de R$ 89,90 🎁' };
+    const settings = { id: 1, daily_new: 50, bump_hours: 4, followup_every_days: 2, followup_max: 12, rest_days: 60, store_name: 'Baummer Nações', campaign_line: null, birthday_line: 'De presente de aniversário, você ganha 15% de desconto em compras acima de R$ 89,90 🎁',
+      cashback_on: true, cashback_pct: 10, cashback_mult: 3, cashback_days: 30, cashback_months: 3, cashback_daily: 50,
+      cashback_text: '✨ *Você tem cashback!* ✨\n\nObrigada por comprar com a gente{natal}\n\nVocê ganhou *{valor} de cashback* sobre a sua última compra para usar como desconto na próxima visita.\n\n⏳ Válido por *1 mês* (até {validade}), em compras a partir de *{minimo}*.\n\nVenha se presentear, vamos adorar te ver de novo! 💛' };
+    const cbIso = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const cbQ = [['Bruna Teixeira', 150, '2026-12-22'], ['Simone Prado', 239.8, '2026-12-18'], ['Paula Rocha', 89.9, '2026-11-14']]
+      .map(([name, base, d], i) => ({ customer_code: `CB${i}`, name, phone: `554899990000${i}`, base, sale_date: d, amount: Math.round(base * 10) / 100, min_purchase: Math.round(base * 30) / 100, expires_on: cbIso(30) }));
+    const cbS = [];
     const customers = people.map((p, i) => ({
       code: `D${i + 1}`, name: p[0], first_name: p[1], phone: `5548${String(991000000 + i * 1371)}`, cidade: 'Criciúma', bairro: 'Centro',
       total_spent: 820 - i * 61, last_period: i % 2 ? '2025-12' : '2026-04', n_periods: 3 + (i % 5),
@@ -1535,6 +1663,10 @@
         });
         return { counts, values, items: out };
       },
+      cashback_board() { return settings.cashback_on ? { on: true, daily: 50, waiting: cbQ.length, done_today: cbS.length, queue: cbQ.slice(), sent: cbS.filter((k) => k.status !== 'pulada').reverse() } : { on: false }; },
+      cashback_mark({ p_code, p_status }) { const q = cbQ.splice(cbQ.findIndex((x) => x.customer_code === p_code), 1)[0]; const k = Object.assign({}, q, { id: Date.now(), status: p_status, q }); cbS.push(k); return k; },
+      cashback_used({ p_id, p_used }) { const k = cbS.find((x) => x.id === p_id); k.status = p_used ? 'usada' : 'enviada'; return k; },
+      cashback_undo({ p_id }) { const i = cbS.findIndex((x) => x.id === p_id); cbQ.unshift(cbS.splice(i, 1)[0].q); return { ok: true }; },
       mover_etapa({ p_code, p_stage }) {
         const c = cu(p_code);
         if (c) {
